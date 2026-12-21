@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ShieldCheck, ArrowRight, PackageCheck, ReceiptText, Landmark } from 'lucide-react';
 import { signInWithGoogle } from '../lib/firebase';
+import { PWAInstallButton } from './PWAWidgets';
 
 export const SignInView: React.FC = () => {
   const [loading, setLoading] = useState(false);
@@ -128,6 +129,10 @@ export const SignInView: React.FC = () => {
             <p className="leading-relaxed">
               Role-based access controls protect financial ledgers, purchase pricing, sales cancellations, and database backups. Every sensitive change is logged.
             </p>
+          </div>
+
+          <div className="mt-5">
+            <PWAInstallButton variant="subtle" className="w-full" />
           </div>
         </div>
       </div>
