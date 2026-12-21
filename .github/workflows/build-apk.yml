@@ -19,13 +19,33 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          packages: |
-            platform-tools
-            platforms;android-34
-            build-tools;34.0.0
+      - name: Ensure Android SDK 34 is ready
+        run: |
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+          SDKMGR="$(command -v sdkmanager || true)"
+          if [ -z "$SDKMGR" ] && [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMGR="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
+          fi
+          if [ -z "$SDKMGR" ]; then
+            SDKMGR="$(find "$SDK_DIR" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)"
+          fi
+          echo "SDK_DIR=$SDK_DIR"
+          echo "SDKMGR=$SDKMGR"
+          if [ -z "$SDKMGR" ]; then
+            ls -la "$SDK_DIR" || true
+            echo "::error::sdkmanager not found on runner."
+            exit 1
+          fi
+          set +o pipefail
+          yes | "$SDKMGR" --sdk_root="$SDK_DIR" --licenses > /dev/null 2>&1 || true
+          set -o pipefail
+          if [ ! -d "$SDK_DIR/platforms/android-34" ] || [ ! -d "$SDK_DIR/build-tools/34.0.0" ]; then
+            "$SDKMGR" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          else
+            echo "Android SDK platform 34 and build-tools 34.0.0 already installed."
+          fi
 
       - name: Detect Android project
         id: detect
@@ -43,6 +63,7 @@ jobs:
             echo "dir=android-twa" >> "$GITHUB_OUTPUT"
             echo "apk_glob=android-twa/app/build/outputs/apk/debug/*.apk" >> "$GITHUB_OUTPUT"
           else
+            ls -la
             echo "::error::No Android project found in this repository."
             exit 1
           fi
@@ -52,12 +73,17 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Sync PWA icons into built-in TWA project
+      - name: Sync PWA icons and local.properties for built-in TWA
         if: steps.detect.outputs.mode == 'twa-builtin'
         run: |
+          echo "sdk.dir=$ANDROID_HOME" > android-twa/local.properties
           mkdir -p android-twa/app/src/main/res/mipmap-xxxhdpi android-twa/app/src/main/res/drawable-xxxhdpi
-          cp public/pwa-192x192.png android-twa/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
-          cp public/pwa-512x512.png android-twa/app/src/main/res/drawable-xxxhdpi/splash.png
+          if [ -f "public/pwa-192x192.png" ]; then
+            cp public/pwa-192x192.png android-twa/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+          fi
+          if [ -f "public/pwa-512x512.png" ]; then
+            cp public/pwa-512x512.png android-twa/app/src/main/res/drawable-xxxhdpi/splash.png
+          fi
 
       - name: Build Debug APK (Built-in TWA)
         if: steps.detect.outputs.mode == 'twa-builtin'
@@ -68,6 +94,7 @@ jobs:
         if: steps.detect.outputs.mode == 'wrapper'
         working-directory: ${{ steps.detect.outputs.dir }}
         run: |
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon --stacktrace
 
