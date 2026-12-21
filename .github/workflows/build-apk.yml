@@ -11,7 +11,7 @@ on:
     inputs:
       app_url:
         description: 'Full public HTTPS URL of the deployed Ahmad Medical Store web app'
-        required: true
+        required: false
         type: string
 
 permissions:
