@@ -1,17 +1,53 @@
-name: Build Android APK
+name: Build Ahmad Medical Store Android Release APK
 
 on:
   push:
     branches: [main]
+    paths:
+      - 'android-twa/**'
+      - '.github/workflows/build-apk.yml'
+      - 'capacitor.config.json'
   workflow_dispatch:
+    inputs:
+      app_url:
+        description: 'Full public HTTPS URL of the deployed Ahmad Medical Store web app'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-release-apk
+  cancel-in-progress: false
 
 jobs:
-  build-apk:
+  build-release-apk:
     runs-on: ubuntu-latest
+    env:
+      APP_URL: ${{ inputs.app_url || vars.APP_URL }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Validate deployed application URL
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${APP_URL:-}" ]]; then
+            echo "::error::APP_URL is missing. Set repository variable APP_URL or enter app_url when running the workflow."
+            exit 1
+          fi
+          if [[ ! "$APP_URL" =~ ^https://[^/]+(/.*)?$ ]]; then
+            echo "::error::APP_URL must be a full public HTTPS URL."
+            exit 1
+          fi
+          echo "Checking deployed application URL."
+          curl --fail --location --silent --show-error --max-time 45 "$APP_URL" --output /dev/null
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -19,89 +55,56 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Ensure Android SDK 34 is ready
-        run: |
-          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
-          SDKMGR="$(command -v sdkmanager || true)"
-          if [ -z "$SDKMGR" ] && [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
-            SDKMGR="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
-          fi
-          if [ -z "$SDKMGR" ]; then
-            SDKMGR="$(find "$SDK_DIR" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)"
-          fi
-          echo "SDK_DIR=$SDK_DIR"
-          echo "SDKMGR=$SDKMGR"
-          if [ -z "$SDKMGR" ]; then
-            ls -la "$SDK_DIR" || true
-            echo "::error::sdkmanager not found on runner."
-            exit 1
-          fi
-          set +o pipefail
-          yes | "$SDKMGR" --sdk_root="$SDK_DIR" --licenses > /dev/null 2>&1 || true
-          set -o pipefail
-          if [ ! -d "$SDK_DIR/platforms/android-34" ] || [ ! -d "$SDK_DIR/build-tools/34.0.0" ]; then
-            "$SDKMGR" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
-          else
-            echo "Android SDK platform 34 and build-tools 34.0.0 already installed."
-          fi
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
 
-      - name: Detect Android project
-        id: detect
+      - name: Install Android SDK packages
         run: |
-          if [ -f "gradlew" ] && [ -f "twa-manifest.json" ]; then
-            echo "mode=wrapper" >> "$GITHUB_OUTPUT"
-            echo "dir=." >> "$GITHUB_OUTPUT"
-            echo "apk_glob=app/build/outputs/apk/debug/*.apk" >> "$GITHUB_OUTPUT"
-          elif [ -f "android/gradlew" ]; then
-            echo "mode=wrapper" >> "$GITHUB_OUTPUT"
-            echo "dir=android" >> "$GITHUB_OUTPUT"
-            echo "apk_glob=android/app/build/outputs/apk/debug/*.apk" >> "$GITHUB_OUTPUT"
-          elif [ -f "android-twa/settings.gradle" ]; then
-            echo "mode=twa-builtin" >> "$GITHUB_OUTPUT"
-            echo "dir=android-twa" >> "$GITHUB_OUTPUT"
-            echo "apk_glob=android-twa/app/build/outputs/apk/debug/*.apk" >> "$GITHUB_OUTPUT"
-          else
-            ls -la
-            echo "::error::No Android project found in this repository."
-            exit 1
-          fi
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
-      - name: Set up Gradle
+      - name: Set up Gradle 8.7
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
 
-      - name: Sync PWA icons and local.properties for built-in TWA
-        if: steps.detect.outputs.mode == 'twa-builtin'
+      - name: Prepare release signing keystore
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
-          echo "sdk.dir=$ANDROID_HOME" > android-twa/local.properties
+          set -euo pipefail
+          if [[ -z "${ANDROID_KEYSTORE_BASE64:-}" || -z "${ANDROID_KEYSTORE_PASSWORD:-}" || -z "${ANDROID_KEY_ALIAS:-}" || -z "${ANDROID_KEY_PASSWORD:-}" ]]; then
+            echo "::error::Release-signing GitHub Secrets are missing. See APK_BUILD_GUIDE.md."
+            exit 1
+          fi
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/ahmad-medical-store-release.jks"
+          test -s "$RUNNER_TEMP/ahmad-medical-store-release.jks"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/ahmad-medical-store-release.jks" >> "$GITHUB_ENV"
+
+      - name: Sync launcher artwork
+        run: |
           mkdir -p android-twa/app/src/main/res/mipmap-xxxhdpi android-twa/app/src/main/res/drawable-xxxhdpi
-          if [ -f "public/pwa-192x192.png" ]; then
-            cp public/pwa-192x192.png android-twa/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
-          fi
-          if [ -f "public/pwa-512x512.png" ]; then
-            cp public/pwa-512x512.png android-twa/app/src/main/res/drawable-xxxhdpi/splash.png
-          fi
+          cp public/pwa-192x192.png android-twa/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+          cp public/pwa-512x512.png android-twa/app/src/main/res/drawable-xxxhdpi/splash.png
 
-      - name: Build Debug APK (Built-in TWA)
-        if: steps.detect.outputs.mode == 'twa-builtin'
+      - name: Build signed release APK
         working-directory: android-twa
-        run: gradle assembleDebug --no-daemon --stacktrace
+        run: gradle assembleRelease --no-daemon --stacktrace -PAPP_URL="$APP_URL"
 
-      - name: Build Debug APK (Gradle Wrapper)
-        if: steps.detect.outputs.mode == 'wrapper'
-        working-directory: ${{ steps.detect.outputs.dir }}
+      - name: Verify APK and print SHA-256
+        shell: bash
         run: |
-          echo "sdk.dir=$ANDROID_HOME" > local.properties
-          chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon --stacktrace
+          set -euo pipefail
+          APK="android-twa/app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          ls -lh "$APK"
+          sha256sum "$APK"
 
-      - name: Upload APK artifact
+      - name: Upload signed release APK
         uses: actions/upload-artifact@v4
         with:
-          name: ahmad-medical-store-apk
-          path: ${{ steps.detect.outputs.apk_glob }}
+          name: ahmad-medical-store-release-apk
+          path: android-twa/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
