@@ -1,72 +1,31 @@
 # Android APK Build Guide — Ahmad Medical Store
 
-This project is now an **installable Progressive Web App (PWA)** with a Web App Manifest, standalone/maskable icons, service worker, offline notice, and in-app install button.
+This repository includes a **ready-to-build Trusted Web Activity (TWA) Android project** in `android-twa/`, so GitHub Actions can build your Android APK automatically **with zero local setup**.
 
-Because Ahmad Medical Store uses a live **Express + Cloud SQL (PostgreSQL)** backend and **Firebase Google Sign-In**, the Android APK must load your **published HTTPS URL** instead of static offline files.
-
----
-
-## Step 1: Publish Your Live App URL
-
-1. In AI Studio, publish/deploy the app and copy your live HTTPS URL (for example, `https://ais-pre-gjjkb434yrhtmpjxmaaaxl-647856287737.asia-southeast1.run.app`).
-2. Confirm `<YOUR-URL>/manifest.webmanifest` loads in a browser.
-
-> **Quick install without an APK:** On Android Chrome, open your live URL and tap **Install App** in the sidebar (or sign-in page) to install it directly as a full-screen home-screen app.
+Because Ahmad Medical Store uses a live **Express + Cloud SQL (PostgreSQL)** backend and **Firebase Google Sign-In**, the TWA opens your live HTTPS URL in Chrome Custom Tabs — keeping Google Sign-In, printing, and live database sync working.
 
 ---
 
-## Step 2: Initialize the Android Wrapper (One-Time Setup)
+## Build & Download Your APK (No Local Setup Needed)
 
-Clone your pushed GitHub repo locally (Node.js 18+ required) and choose **one** option:
-
-### Option A — Trusted Web Activity (Bubblewrap) ⭐ Recommended
-
-TWA opens your PWA full-screen in Chrome Custom Tabs, which keeps **Google Sign-In**, thermal/PDF printing, and live updates working with zero extra plugins.
-
-```bash
-npm install -g @bubblewrap/cli
-bubblewrap init --manifest https://ais-pre-gjjkb434yrhtmpjxmaaaxl-647856287737.asia-southeast1.run.app/manifest.webmanifest
-```
-
-When prompted:
-- Use package ID: `pk.ahmadmedical.store`
-- Keep start URL: `/`
-- Keep the generated `twa-manifest.json`, `gradlew`, `app/`, and Gradle files in your repository root.
-
-Then commit and push to `main`:
-
-```bash
-git add .
-git commit -m "Initialize Bubblewrap TWA Android project"
-git push origin main
-```
-
-### Option B — Capacitor (Alternative)
-
-`capacitor.config.json` is already preconfigured with `appId`, `appName`, and `server.url` (update `server.url` if you deploy to a custom domain).
-
-```bash
-npm install @capacitor/core @capacitor/cli @capacitor/android
-npx cap add android
-```
-
-> **Google Sign-In caveat:** Standard Android WebViews block Google OAuth popups. If you choose Capacitor instead of TWA, configure native sign-in via `@capacitor-firebase/authentication` or use Option A (TWA).
-
-Commit and push the generated `android/` folder to `main`:
-
-```bash
-git add .
-git commit -m "Initialize Capacitor Android project"
-git push origin main
-```
+1. Push your updated code to the `main` branch on GitHub.
+2. Open your repository on GitHub and click the **Actions** tab.
+3. Click **Build Android APK** (`.github/workflows/build-apk.yml`). It runs automatically on push, or click **Run workflow**.
+4. Once the build shows a green checkmark, scroll down to **Artifacts** and download **`ahmad-medical-store-apk`**.
+5. Unzip the downloaded file on your Android phone, tap `app-debug.apk`, and allow *Install unknown apps* if prompted.
 
 ---
 
-## Step 3: Download Your APK from GitHub Actions
+## Changing the Live URL Later
 
-1. Open your repository on GitHub and go to the **Actions** tab.
-2. Select **Build Android APK** (`.github/workflows/build-apk.yml`).
-3. Wait for the build to finish — it auto-detects Bubblewrap TWA or Capacitor and runs `./gradlew assembleDebug`.
-4. Under **Artifacts**, download **`ahmad-medical-store-apk`**, unzip it, and install the `.apk` on your Android device (enable *Install unknown apps* if prompted).
+If you deploy to a custom domain or new URL, update both lines in `android-twa/app/src/main/AndroidManifest.xml`:
+- `android.support.customtabs.trusted.DEFAULT_URL`
+- `<data android:scheme="https" android:host="..." />`
 
-For a Play Store **release** build (signed `.aab`), generate a keystore and store it as GitHub Actions secrets rather than committing keystores to Git.
+Then push to `main` to rebuild the APK automatically.
+
+---
+
+## Optional: Hide the Chrome Address Bar (Full-Screen Verification)
+
+By default, an unsigned debug TWA shows a thin browser top bar until domain ownership is verified with Digital Asset Links (`/.well-known/assetlinks.json`). For Play Store release builds, sign the APK/AAB with your release keystore (stored in GitHub Actions secrets) and add your SHA-256 fingerprint to `public/.well-known/assetlinks.json`.

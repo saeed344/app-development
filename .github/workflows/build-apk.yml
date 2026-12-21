@@ -19,47 +19,59 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: |
+            platform-tools
+            platforms;android-34
+            build-tools;34.0.0
 
-      - name: Detect Android wrapper project
+      - name: Detect Android project
         id: detect
         run: |
           if [ -f "gradlew" ] && [ -f "twa-manifest.json" ]; then
-            echo "mode=twa" >> "$GITHUB_OUTPUT"
+            echo "mode=wrapper" >> "$GITHUB_OUTPUT"
             echo "dir=." >> "$GITHUB_OUTPUT"
             echo "apk_glob=app/build/outputs/apk/debug/*.apk" >> "$GITHUB_OUTPUT"
           elif [ -f "android/gradlew" ]; then
-            echo "mode=capacitor" >> "$GITHUB_OUTPUT"
+            echo "mode=wrapper" >> "$GITHUB_OUTPUT"
             echo "dir=android" >> "$GITHUB_OUTPUT"
             echo "apk_glob=android/app/build/outputs/apk/debug/*.apk" >> "$GITHUB_OUTPUT"
-          elif [ -f "gradlew" ]; then
-            echo "mode=gradle" >> "$GITHUB_OUTPUT"
-            echo "dir=." >> "$GITHUB_OUTPUT"
-            echo "apk_glob=app/build/outputs/apk/debug/*.apk" >> "$GITHUB_OUTPUT"
+          elif [ -f "android-twa/settings.gradle" ]; then
+            echo "mode=twa-builtin" >> "$GITHUB_OUTPUT"
+            echo "dir=android-twa" >> "$GITHUB_OUTPUT"
+            echo "apk_glob=android-twa/app/build/outputs/apk/debug/*.apk" >> "$GITHUB_OUTPUT"
           else
-            echo "mode=missing" >> "$GITHUB_OUTPUT"
+            echo "::error::No Android project found in this repository."
+            exit 1
           fi
 
-      - name: Fail with setup instructions if Android project is not initialized
-        if: steps.detect.outputs.mode == 'missing'
-        run: |
-          echo "::error::No Android project found in this repository yet."
-          echo "Follow APK_BUILD_GUIDE.md to initialize either:"
-          echo "  Option A (Recommended - TWA/Bubblewrap): npx @bubblewrap/cli init --manifest https://<YOUR-PUBLISHED-URL>/manifest.webmanifest"
-          echo "  Option B (Capacitor): npm install @capacitor/core @capacitor/cli @capacitor/android && npx cap add android"
-          echo "Commit and push the generated Android files to trigger the APK build."
-          exit 1
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
 
-      - name: Build Debug APK
-        if: steps.detect.outputs.mode != 'missing'
+      - name: Sync PWA icons into built-in TWA project
+        if: steps.detect.outputs.mode == 'twa-builtin'
+        run: |
+          mkdir -p android-twa/app/src/main/res/mipmap-xxxhdpi android-twa/app/src/main/res/drawable-xxxhdpi
+          cp public/pwa-192x192.png android-twa/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+          cp public/pwa-512x512.png android-twa/app/src/main/res/drawable-xxxhdpi/splash.png
+
+      - name: Build Debug APK (Built-in TWA)
+        if: steps.detect.outputs.mode == 'twa-builtin'
+        working-directory: android-twa
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Build Debug APK (Gradle Wrapper)
+        if: steps.detect.outputs.mode == 'wrapper'
         working-directory: ${{ steps.detect.outputs.dir }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleDebug --no-daemon --stacktrace
 
       - name: Upload APK artifact
-        if: steps.detect.outputs.mode != 'missing'
         uses: actions/upload-artifact@v4
         with:
           name: ahmad-medical-store-apk
