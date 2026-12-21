@@ -2,10 +2,6 @@
   "appId": "pk.ahmadmedical.store",
   "appName": "Ahmad Medical Store",
   "webDir": "dist",
-  "server": {
-    "url": "https://ais-pre-gjjkb434yrhtmpjxmaaaxl-647856287737.asia-southeast1.run.app",
-    "cleartext": false
-  },
   "android": {
     "allowMixedContent": false,
     "backgroundColor": "#f6f9f7"

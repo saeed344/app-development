@@ -1,6 +1,32 @@
+import java.net.URI
+
 plugins {
     id 'com.android.application'
 }
+
+// The published HTTPS origin is supplied at build time by GitHub Actions.
+// Example: -PAPP_URL=https://your-app.example.com
+String appUrlValue = (project.findProperty('APP_URL') ?: System.getenv('APP_URL') ?: '').toString().trim()
+if (!appUrlValue) {
+    throw new GradleException('APP_URL is required. Set the GitHub Actions APP_URL variable or provide app_url when running the workflow.')
+}
+
+URI appUri
+try {
+    appUri = new URI(appUrlValue)
+} catch (Exception ex) {
+    throw new GradleException("APP_URL is not a valid URL: ${appUrlValue}", ex)
+}
+if (appUri.scheme != 'https' || !appUri.host || appUri.userInfo || appUri.query || appUri.fragment) {
+    throw new GradleException('APP_URL must be a public HTTPS URL with a hostname and without username, query, or fragment.')
+}
+String normalizedAppUrl = appUrlValue.endsWith('/') ? appUrlValue : appUrlValue + '/'
+
+// Release builds must be signed with a persistent private keystore supplied by GitHub Secrets.
+String keystorePath = System.getenv('ANDROID_KEYSTORE_PATH')
+String keystorePassword = System.getenv('ANDROID_KEYSTORE_PASSWORD')
+String keyAliasValue = System.getenv('ANDROID_KEY_ALIAS')
+String keyPasswordValue = System.getenv('ANDROID_KEY_PASSWORD')
 
 android {
     namespace 'pk.ahmadmedical.store'
@@ -12,6 +38,21 @@ android {
         targetSdk 34
         versionCode 1
         versionName '1.0.0'
+        manifestPlaceholders = [
+            defaultUrl: normalizedAppUrl,
+            hostName: appUri.host
+        ]
+    }
+
+    signingConfigs {
+        release {
+            if (keystorePath && keystorePassword && keyAliasValue && keyPasswordValue) {
+                storeFile file(keystorePath)
+                storePassword keystorePassword
+                keyAlias keyAliasValue
+                keyPassword keyPasswordValue
+            }
+        }
     }
 
     buildTypes {
@@ -19,6 +60,10 @@ android {
             minifyEnabled false
         }
         release {
+            if (!(keystorePath && keystorePassword && keyAliasValue && keyPasswordValue)) {
+                throw new GradleException('Release signing secrets are missing. Configure ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD in GitHub Secrets.')
+            }
+            signingConfig signingConfigs.release
             minifyEnabled false
         }
     }

@@ -19,7 +19,7 @@
 
             <meta-data
                 android:name="android.support.customtabs.trusted.DEFAULT_URL"
-                android:value="https://ais-pre-gjjkb434yrhtmpjxmaaaxl-647856287737.asia-southeast1.run.app/" />
+                android:value="${defaultUrl}" />
 
             <meta-data
                 android:name="android.support.customtabs.trusted.STATUS_BAR_COLOR"
@@ -56,7 +56,7 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data
                     android:scheme="https"
-                    android:host="ais-pre-gjjkb434yrhtmpjxmaaaxl-647856287737.asia-southeast1.run.app" />
+                    android:host="${hostName}" />
             </intent-filter>
         </activity>
 
